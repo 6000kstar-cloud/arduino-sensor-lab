@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>아두이노 센서 탐구 플랫폼</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:'Segoe UI',sans-serif;background:#0f172a;color:#e2e8f0;min-height:100vh;}
+header{background:linear-gradient(135deg,#1e40af,#7c3aed);padding:20px 30px;text-align:center;}
+header h1{font-size:1.8em;font-weight:800;color:#fff;}
+header p{color:#bfdbfe;margin-top:5px;font-size:0.95em;}
+.container{max-width:1200px;margin:0 auto;padding:20px;}
+.card{background:#1e293b;border-radius:16px;padding:24px;margin-bottom:20px;border:1px solid #334155;}
+.card h2{font-size:1.2em;font-weight:700;color:#60a5fa;margin-bottom:16px;display:flex;align-items:center;gap:8px;}
+.sensor-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;}
+.sensor-card{background:#0f172a;border:2px solid #334155;border-radius:12px;padding:16px;cursor:pointer;transition:all 0.2s;}
+.sensor-card:hover{border-color:#60a5fa;transform:translateY(-2px);}
+.sensor-card.selected{border-color:#34d399;background:#064e3b;}
+.sensor-card .icon{font-size:2em;margin-bottom:8px;}
+.sensor-card .name{font-weight:700;font-size:1em;color:#f1f5f9;}
+.sensor-card .model{font-size:0.8em;color:#94a3b8;margin-top:4px;}
+.sensor-card .pins{font-size:0.75em;color:#64748b;margin-top:6px;}
+.sensor-card.disabled{opacity:0.4;cursor:not-allowed;}
+.btn{padding:10px 22px;border:none;border-radius:8px;cursor:pointer;font-weight:600;font-size:0.95em;transition:all 0.2s;}
+.btn-primary{background:#2563eb;color:#fff;}
+.btn-primary:hover{background:#1d4ed8;}
+.btn-success{background:#059669;color:#fff;}
+.btn-success:hover{background:#047857;}
+.btn-danger{background:#dc2626;color:#fff;}
+.btn-danger:hover{background:#b91c1c;}
+.btn-outline{background:transparent;border:1px solid #475569;color:#cbd5e1;}
+.btn-outline:hover{background:#334155;}
+.btn-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;}
+.status-bar{display:flex;align-items:center;gap:10px;padding:10px 16px;background:#0f172a;border-radius:8px;margin-bottom:16px;}
+.dot{width:12px;height:12px;border-radius:50%;background:#64748b;}
+.dot.connected{background:#34d399;animation:pulse 1.5s infinite;}
+@keyframes pulse{0%,100%{opacity:1;}50%{opacity:0.5;}}
+#codeBox{background:#0f172a;border:1px solid #334155;border-radius:8px;padding:16px;font-family:'Courier New',monospace;font-size:0.8em;color:#a3e635;max-height:320px;overflow-y:auto;white-space:pre;line-height:1.6;}
+.circuit-area{background:#f8fafc;border-radius:12px;padding:20px;min-height:360px;display:flex;align-items:center;justify-content:center;}
+#circuitSvg{width:100%;max-width:760px;}
+.chart-container{position:relative;height:280px;}
+.data-table{width:100%;border-collapse:collapse;font-size:0.85em;}
+.data-table th{background:#1e40af;color:#fff;padding:8px 12px;text-align:left;}
+.data-table td{padding:7px 12px;border-bottom:1px solid #334155;}
+.data-table tr:hover td{background:#1e293b;}
+.tag{display:inline-block;padding:2px 10px;border-radius:999px;font-size:0.75em;font-weight:600;margin:2px;}
+.tag-green{background:#064e3b;color:#34d399;}
+.tag-blue{background:#1e3a8a;color:#60a5fa;}
+.tag-yellow{background:#713f12;color:#fbbf24;}
+.tag-red{background:#7f1d1d;color:#f87171;}
+.tabs{display:flex;gap:4px;margin-bottom:16px;border-bottom:1px solid #334155;}
+.tab{padding:8px 18px;cursor:pointer;border-radius:8px 8px 0 0;font-size:0.9em;color:#94a3b8;}
+.tab.active{background:#1e40af;color:#fff;}
+.info-box{background:#1e3a8a;border-radius:8px;padding:12px 16px;color:#bfdbfe;font-size:0.85em;margin-bottom:14px;}
+select{background:#0f172a;border:1px solid #334155;color:#e2e8f0;padding:6px 12px;border-radius:6px;font-size:0.9em;}
+.count-badge{background:#7c3aed;color:#fff;border-radius:999px;padding:1px 8px;font-size:0.75em;margin-left:6px;}
+</style>
+</head>
+<body>
+<header>
+  <h1>🔬 아두이노 센서 탐구 플랫폼</h1>
+  <p>센서를 선택하면 회로도, 아두이노 코드, 실시간 그래프가 자동으로 구성됩니다</p>
+</header>
+
+<div class="container">
+
+<!-- STEP 1: 센서 선택 -->
+<div class="card">
+  <h2>🧩 STEP 1 &nbsp; 연결할 센서 선택 <span class="count-badge" id="selCount">0/4</span></h2>
+  <div class="info-box">최대 4개의 센서를 선택하세요. 선택 즉시 회로도와 아두이노 코드가 자동으로 생성됩니다.</div>
+  <div class="sensor-grid" id="sensorGrid"></div>
+  <div class="btn-row">
+    <button class="btn btn-outline" onclick="clearAll()">🗑 전체 해제</button>
+    <button class="btn btn-primary" onclick="showStep(2)">▶ 회로도 보기</button>
+  </div>
+</div>
+
+<!-- STEP 2: 회로도 -->
+<div class="card" id="step2" style="display:none">
+  <h2>🔌 STEP 2 &nbsp; 아두이노 연결 회로도</h2>
+  <div class="info-box" id="circuitInfo"></div>
+  <div class="circuit-area" id="circuitArea">
+    <svg id="circuitSvg" viewBox="0 0 760 360" xmlns="http://www.w3.org/2000/svg"></svg>
+  </div>
+  <div class="btn-row">
+    <button class="btn btn-primary" onclick="showStep(3)">▶ 아두이노 코드 보기</button>
+  </div>
+</div>
+
+<!-- STEP 3: 코드 -->
+<div class="card" id="step3" style="display:none">
+  <h2>💻 STEP 3 &nbsp; 자동 생성된 아두이노 코드</h2>
+  <div class="info-box">아래 코드를 복사하여 아두이노 IDE에 붙여넣고 업로드하세요. 이후 STEP 4에서 웹과 연동합니다.</div>
+  <pre id="codeBox"></pre>
+  <div class="btn-row">
+    <button class="btn btn-outline" onclick="copyCode()">📋 코드 복사</button>
+    <button class="btn btn-primary" onclick="showStep(4)">▶ 실시간 연동 보기</button>
+  </div>
+</div>
+
+<!-- STEP 4: 실시간 연동 -->
+<div class="card" id="step4" style="display:none">
+  <h2>📡 STEP 4 &nbsp; 실시간 센서 모니터 + 그래프</h2>
+  <div class="status-bar">
+    <div class="dot" id="connDot"></div>
+    <span id="connStatus">연결 안 됨 (아두이노를 USB로 연결 후 아래 버튼을 누르세요)</span>
+    <div style="margin-left:auto;display:flex;gap:8px;">
+      <select id="baudrateSelect">
+        <option value="9600">9600 baud</option>
+        <option value="115200" selected>115200 baud</option>
+      </select>
+      <button class="btn btn-success" id="btnConnect" onclick="connectSerial()">🔗 시리얼 연결</button>
+      <button class="btn btn-danger" id="btnDisconnect" onclick="disconnectSerial()" style="display:none">⛔ 연결 해제</button>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab('graph')">📈 실시간 그래프</div>
+    <div class="tab" onclick="switchTab('table')">📋 데이터 테이블</div>
+    <div class="tab" onclick="switchTab('raw')">🔤 시리얼 원시 데이터</div>
+  </div>
+
+  <div id="tabGraph">
+    <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
+      <select id="graphSensorSelect" onchange="updateChartDisplay()"></select>
+      <button class="btn btn-outline" style="font-size:0.8em" onclick="clearData()">🗑 데이터 지우기</button>
+      <button class="btn btn-outline" style="font-size:0.8em" onclick="exportCSV()">⬇ CSV 내보내기</button>
+    </div>
+    <div class="chart-container"><canvas id="mainChart"></canvas></div>
+  </div>
+
+  <div id="tabTable" style="display:none">
+    <div style="overflow-x:auto">
+      <table class="data-table" id="dataTable">
+        <thead id="tableHead"></thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="tabRaw" style="display:none">
+    <pre id="rawLog" style="background:#0f172a;padding:14px;border-radius:8px;max-height:280px;overflow-y:auto;font-size:0.8em;color:#86efac;"></pre>
+  </div>
+</div>
+
+</div><!-- /container -->
+
+<script>
+/* ========== 센서 정의 ========== */
+const SENSORS = [
+  {
+    id:'accel', name:'가속도 센서', model:'MPU-6050 (I2C)',
+    icon:'📐', color:'#3b82f6',
+    pins:[{label:'VCC',to:'5V',color:'red'},{label:'GND',to:'GND',color:'black'},{label:'SDA',to:'A4',color:'green'},{label:'SCL',to:'A5',color:'yellow'}],
+    fields:['accelX','accelY','accelZ'], units:['m/s²','m/s²','m/s²'],
+    lib:'#include <Wire.h>\n#include <MPU6050.h>',
+    initCode:'  mpu.initialize();\n  Serial.println("MPU6050 초기화 완료");',
+    readCode:'  sensors_event_t a, g, temp;\n  mpu.getEvent(&a, &g, &temp);\n  float accelX = a.acceleration.x;\n  float accelY = a.acceleration.y;\n  float accelZ = a.acceleration.z;',
+    printVars:['accelX','accelY','accelZ'],
+    globalCode:'MPU6050 mpu;',
+    svgX:220, svgY:60
+  },
+  {
+    id:'co2', name:'이산화탄소 센서', model:'MH-Z19B (UART)',
+    icon:'💨', color:'#8b5cf6',
+    pins:[{label:'VCC',to:'5V',color:'red'},{label:'GND',to:'GND',color:'black'},{label:'TX',to:'D10(RX)',color:'blue'},{label:'RX',to:'D11(TX)',color:'orange'}],
+    fields:['CO2_ppm'], units:['ppm'],
+    lib:'#include <SoftwareSerial.h>',
+    initCode:'  ss.begin(9600);\n  delay(3000);\n  Serial.println("MH-Z19 초기화 완료");',
+    readCode:'  float CO2_ppm = readCO2();',
+    printVars:['CO2_ppm'],
+    globalCode:'SoftwareSerial ss(10, 11);\nfloat readCO2(){\n  byte cmd[]={0xFF,0x01,0x86,0x00,0x00,0x00,0x00,0x00,0x79};\n  ss.write(cmd,9); delay(100);\n  if(ss.available()>=9){\n    byte r[9]; ss.readBytes(r,9);\n    return (float)(r[2]*256+r[3]);\n  } return -1;\n}',
+    svgX:440, svgY:60
+  },
+  {
+    id:'pm', name:'미세먼지 센서', model:'GP2Y1010AU0F (아날로그)',
+    icon:'🌫️', color:'#f59e0b',
+    pins:[{label:'VCC',to:'5V',color:'red'},{label:'GND',to:'GND',color:'black'},{label:'LED핀',to:'D2',color:'blue'},{label:'VO',to:'A0',color:'green'}],
+    fields:['PM_ugm3'], units:['μg/m³'],
+    lib:'',
+    initCode:'  pinMode(2, OUTPUT);\n  Serial.println("GP2Y1010 초기화 완료");',
+    readCode:'  float PM_ugm3 = readPM();',
+    printVars:['PM_ugm3'],
+    globalCode:'float readPM(){\n  digitalWrite(2,LOW); delayMicroseconds(280);\n  int raw=analogRead(A0); delayMicroseconds(40);\n  digitalWrite(2,HIGH); delayMicroseconds(9680);\n  float v=raw*(5.0/1024.0);\n  return max(0.0f,(0.17*v-0.1)*1000);\n}',
+    svgX:220, svgY:220
+  },
+  {
+    id:'ph', name:'pH 센서', model:'아날로그 pH 모듈 (A1)',
+    icon:'🧪', color:'#10b981',
+    pins:[{label:'VCC',to:'5V',color:'red'},{label:'GND',to:'GND',color:'black'},{label:'Signal',to:'A1',color:'green'}],
+    fields:['pH'], units:['pH'],
+    lib:'',
+    initCode:'  Serial.println("pH 센서 초기화 완료");',
+    readCode:'  float pH = readPH();',
+    printVars:['pH'],
+    globalCode:'float readPH(){\n  int raw=analogRead(A1);\n  float v=raw*(5.0/1024.0);\n  return 7.0 + ((2.5 - v) / 0.18);\n}',
+    svgX:440, svgY:220
+  }
+];
+
+let selected=[];
+let chartInstance=null;
+let port=null, reader=null;
+let recordedData=[];
+let isConnected=false;
+
+/* ========== 렌더 센서 카드 ========== */
+function renderSensorGrid(){
+  const g=document.getElementById('sensorGrid');
+  g.innerHTML='';
+  SENSORS.forEach(s=>{
+    const sel=selected.includes(s.id);
+    const dis=!sel && selected.length>=4;
+    const d=document.createElement('div');
+    d.className='sensor-card'+(sel?' selected':'')+(dis?' disabled':'');
+    d.innerHTML=`<div class="icon">${s.icon}</div>
+      <div class="name">${s.name}</div>
+      <div class="model">${s.model}</div>
+      <div class="pins">${s.pins.map(p=>p.label+'→'+p.to).join(' | ')}</div>`;
+    if(!dis) d.onclick=()=>toggleSensor(s.id);
+    g.appendChild(d);
+  });
+  document.getElementById('selCount').textContent=selected.length+'/4';
+}
+
+function toggleSensor(id){
+  if(selected.includes(id)) selected=selected.filter(x=>x!==id);
+  else if(selected.length<4) selected.push(id);
+  renderSensorGrid();
+  if(selected.length>0){buildCircuit();buildCode();buildMonitorUI();}
+}
+function clearAll(){selected=[];renderSensorGrid();}
+
+/* ========== STEP 전환 ========== */
+function showStep(n){
+  [2,3,4].forEach(i=>{
+    document.getElementById('step'+i).style.display=i<=n?'block':'none';
+  });
+  if(n>=2) buildCircuit();
+  if(n>=3) buildCode();
+  if(n>=4) buildMonitorUI();
+  window.scrollTo({top:document.getElementById('step'+n).offsetTop-20,behavior:'smooth'});
+}
+
+/* ========== 회로도 SVG ========== */
+function buildCircuit(){
+  const svg=document.getElementById('circuitSvg');
+  svg.innerHTML='';
+
+  // 배경
+  const bg=makeSvg('rect',{x:0,y:0,width:760,height:360,fill:'#1e3a5f',rx:12});
+  svg.appendChild(bg);
+
+  // 아두이노 UNO 본체
+  const ard=makeSvg('g',{});
+  ard.appendChild(makeSvg('rect',{x:300,y:130,width:160,height:100,fill:'#1a5276',stroke:'#5dade2',strokeWidth:2,rx:8}));
+  ard.appendChild(makeSvgText(380,175,'ARDUINO',{fill:'#5dade2',fontSize:13,fontWeight:'bold',textAnchor:'middle'}));
+  ard.appendChild(makeSvgText(380,192,'UNO R3',{fill:'#aed6f1',fontSize:11,textAnchor:'middle'}));
+  // 핀 표시
+  ['5V','GND','A0','A1','A4','A5','D2','D10','D11'].forEach((p,i)=>{
+    const y=138+i*10;
+    ard.appendChild(makeSvgText(298,y,p,{fill:'#f9e79f',fontSize:8,textAnchor:'end'}));
+    ard.appendChild(makeSvg('circle',{cx:300,cy:y-3,r:3,fill:'#f9e79f'}));
+  });
+  svg.appendChild(ard);
+
+  const selSensors=SENSORS.filter(s=>selected.includes(s.id));
+  const colors=['#e74c3c','#2ecc71','#3498db','#e67e22'];
+
+  selSensors.forEach((s,idx)=>{
+    const cx=s.svgX, cy=s.svgY;
+    const col=colors[idx];
+
+    // 센서 박스
+    svg.appendChild(makeSvg('rect',{x:cx-40,y:cy-20,width:120,height:70,fill:'#1a2f1a',stroke:col,strokeWidth:2,rx:8}));
+    svg.appendChild(makeSvgText(cx+20,cy-5,s.name,{fill:col,fontSize:9,fontWeight:'bold',textAnchor:'middle'}));
+    svg.appendChild(makeSvgText(cx+20,cy+7,s.model,{fill:'#aaa',fontSize:8,textAnchor:'middle'}));
+
+    // 핀 연결선
+    s.pins.forEach((pin,pi)=>{
+      const py=cy+15+pi*12;
+      svg.appendChild(makeSvgText(cx-42,py,pin.label,{fill:'#fff',fontSize:7,textAnchor:'end'}));
+      const lineColor=pin.color==='red'?'#e74c3c':pin.color==='black'?'#95a5a6':pin.color==='green'?'#2ecc71':pin.color==='yellow'?'#f1c40f':pin.color==='blue'?'#3498db':'#e67e22';
+      svg.appendChild(makeSvg('line',{x1:cx-40,y1:py-3,x2:302,y2:140+pi*10,stroke:lineColor,strokeWidth:1.5,strokeDasharray:'4,3'}));
+      svg.appendChild(makeSvgText(305,140+pi*10,pin.to,{fill:'#f9e79f',fontSize:7,textAnchor:'start'}));
+    });
+  });
+
+  // 범례
+  selSensors.forEach((s,i)=>{
+    svg.appendChild(makeSvg('rect',{x:10,y:10+i*18,width:12,height:12,fill:colors[i],rx:3}));
+    svg.appendChild(makeSvgText(26,21+i*18,s.name,{fill:'#fff',fontSize:10}));
+  });
+
+  // 회로 정보 업데이트
+  const info=selSensors.map(s=>`<span class="tag tag-blue">${s.icon} ${s.name}</span> ${s.pins.map(p=>`<span class="tag tag-green">${p.label}→${p.to}</span>`).join('')}`).join('<br>');
+  document.getElementById('circuitInfo').innerHTML=info||'센서를 선택해 주세요.';
+}
+
+function makeSvg(tag,attrs){
+  const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  Object.entries(attrs).forEach(([k,v])=>el.setAttribute(k.replace(/([A-Z])/g,'-$1').toLowerCase(),v));
+  return el;
+}
+function makeSvgText(x,y,text,attrs){
+  const el=document.createElementNS('http://www.w3.org/2000/svg','text');
+  el.setAttribute('x',x); el.setAttribute('y',y); el.textContent=text;
+  Object.entries(attrs).forEach(([k,v])=>el.setAttribute(k.replace(/([A-Z])/g,'-$1').toLowerCase(),v));
+  return el;
+}
+
+/* ========== 코드 생성 ========== */
+function buildCode(){
+  const sel=SENSORS.filter(s=>selected.includes(s.id));
+  if(!sel.length){document.getElementById('codeBox').textContent='센서를 먼저 선택하세요.';return;}
+  const libs=[...new Set(sel.flatMap(s=>s.lib?[s.lib]:[])) ].join('\n');
+  const globals=sel.map(s=>s.globalCode).join('\n\n');
+  const fields=sel.flatMap(s=>s.fields);
+  const header='millis,'+fields.join(',');
+  const initCodes=sel.map(s=>s.initCode).join('\n');
+  const readCodes=sel.map(s=>s.readCode).join('\n');
+  const printVars=sel.flatMap(s=>s.printVars);
+  const printLine=printVars.map((v,i)=>(i===0?`Serial.print(millis()); Serial.print(",");\n  Serial.print(${v}); Serial.print(",");`:`Serial.print(${v}); Serial.print(",");`)).join('\n  ');
+
+  const code=`// =============================================
+// 아두이노 센서 탐구 플랫폼 - 자동 생성 코드
+// 선택 센서: ${sel.map(s=>s.name).join(', ')}
+// =============================================
+
+${libs}
+
+${globals}
+
+void setup() {
+  Serial.begin(115200);
+  Wire.begin();
+${initCodes}
+  // CSV 헤더 출력
+  Serial.println("${header}");
+  delay(500);
+}
+
+void loop() {
+${readCodes}
+
+  // CSV 형식으로 출력
+  Serial.print(millis()); Serial.print(",");
+  ${printVars.map((v,i)=>`Serial.print(${v}); Serial.print(${i<printVars.length-1?'","':'""'});`).join('\n  ')}
+  Serial.println();
+
+  delay(500); // 0.5초 간격
+}`;
+  document.getElementById('codeBox').textContent=code;
+}
+
+function copyCode(){
+  navigator.clipboard.writeText(document.getElementById('codeBox').textContent).then(()=>alert('코드가 복사되었습니다!'));
+}
+
+/* ========== 모니터 UI 초기화 ========== */
+function buildMonitorUI(){
+  const sel=SENSORS.filter(s=>selected.includes(s.id));
+  const fields=['시각(ms)',...sel.flatMap(s=>s.fields)];
+  // 테이블 헤더
+  document.getElementById('tableHead').innerHTML='<tr>'+fields.map(f=>`<th>${f}</th>`).join('')+'</tr>';
+  // 그래프 센서 선택
+  const gs=document.getElementById('graphSensorSelect');
+  gs.innerHTML=sel.flatMap(s=>s.fields.map(f=>`<option value="${f}">${f} (${s.name})</option>`)).join('');
+  // 차트 초기화
+  initChart();
+}
+
+/* ========== Chart.js ========== */
+function initChart(){
+  if(chartInstance) chartInstance.destroy();
+  const ctx=document.getElementById('mainChart').getContext('2d');
+  chartInstance=new Chart(ctx,{
+    type:'line',
+    data:{labels:[],datasets:[{label:'센서값',data:[],borderColor:'#60a5fa',backgroundColor:'rgba(96,165,250,0.1)',tension:0.3,pointRadius:3,fill:true}]},
+    options:{responsive:true,maintainAspectRatio:false,animation:{duration:0},scales:{x:{ticks:{color:'#94a3b8',maxTicksLimit:12},grid:{color:'#1e293b'}},y:{ticks:{color:'#94a3b8'},grid:{color:'#334155'}}},plugins:{legend:{labels:{color:'#e2e8f0'}}}}
+  });
+}
+
+function updateChartDisplay(){
+  if(!chartInstance||!recordedData.length) return;
+  const field=document.getElementById('graphSensorSelect').value;
+  const labels=recordedData.map(r=>r.ts);
+  const data=recordedData.map(r=>parseFloat(r.vals[field])||0);
+  chartInstance.data.labels=labels;
+  chartInstance.data.datasets[0].label=field;
+  chartInstance.data.datasets[0].data=data;
+  chartInstance.update();
+}
+
+/* ========== Web Serial API ========== */
+async function connectSerial(){
+  if(!('serial' in navigator)){
+    alert('이 기능은 Chrome/Edge 브라우저에서만 동작합니다.\n(Web Serial API 지원 필요)');
+    return;
+  }
+  try{
+    port=await navigator.serial.requestPort();
+    const baud=parseInt(document.getElementById('baudrateSelect').value);
+    await port.open({baudRate:baud});
+    isConnected=true;
+    document.getElementById('connDot').className='dot connected';
+    document.getElementById('connStatus').textContent='✅ 아두이노 연결됨 - 데이터 수신 중...';
+    document.getElementById('btnConnect').style.display='none';
+    document.getElementById('btnDisconnect').style.display='inline-block';
+    readLoop();
+  }catch(e){
+    alert('연결 실패: '+e.message);
+  }
+}
+
+async function disconnectSerial(){
+  isConnected=false;
+  if(reader){try{await reader.cancel();}catch(e){}}
+  if(port){try{await port.close();}catch(e){}}
+  document.getElementById('connDot').className='dot';
+  document.getElementById('connStatus').textContent='연결 안 됨';
+  document.getElementById('btnConnect').style.display='inline-block';
+  document.getElementById('btnDisconnect').style.display='none';
+}
+
+let headerFields=null;
+
+async function readLoop(){
+  const decoder=new TextDecoderStream();
+  port.readable.pipeTo(decoder.writable);
+  reader=decoder.readable.getReader();
+  let buf='';
+  while(isConnected){
+    try{
+      const {value,done}=await reader.read();
+      if(done) break;
+      buf+=value;
+      const lines=buf.split('\n');
+      buf=lines.pop();
+      lines.forEach(line=>{
+        line=line.trim();
+        if(!line) return;
+        appendRaw(line);
+        if(!headerFields && line.startsWith('millis')){
+          headerFields=line.split(',');
+          return;
+        }
+        if(headerFields){
+          const parts=line.split(',');
+          if(parts.length===headerFields.length){
+            const ts=parts[0];
+            const vals={};
+            headerFields.slice(1).forEach((k,i)=>vals[k]=parts[i+1]);
+            recordedData.push({ts,vals});
+            appendTableRow(ts,vals);
+            updateChartDisplay();
+          }
+        }
+      });
+    }catch(e){break;}
+  }
+}
+
+function appendRaw(line){
+  const el=document.getElementById('rawLog');
+  el.textContent+=line+'\n';
+  if(el.childNodes.length>500) el.textContent=el.textContent.slice(-4000);
+  el.scrollTop=el.scrollHeight;
+}
+
+function appendTableRow(ts,vals){
+  const tb=document.getElementById('tableBody');
+  const tr=document.createElement('tr');
+  tr.innerHTML=`<td>${ts}</td>`+Object.values(vals).map(v=>`<td>${parseFloat(v).toFixed(3)}</td>`).join('');
+  tb.prepend(tr);
+  if(tb.rows.length>200) tb.deleteRow(tb.rows.length-1);
+}
+
+function clearData(){
+  recordedData=[];
+  document.getElementById('tableBody').innerHTML='';
+  document.getElementById('rawLog').textContent='';
+  if(chartInstance){chartInstance.data.labels=[];chartInstance.data.datasets[0].data=[];chartInstance.update();}
+}
+
+function exportCSV(){
+  if(!recordedData.length){alert('데이터가 없습니다.');return;}
+  const sel=SENSORS.filter(s=>selected.includes(s.id));
+  const fields=['ts',...sel.flatMap(s=>s.fields)];
+  const rows=recordedData.map(r=>[r.ts,...sel.flatMap(s=>s.fields.map(f=>r.vals[f]||''))]);
+  const csv=[fields.join(','),...rows.map(r=>r.join(','))].join('\n');
+  const a=document.createElement('a');
+  a.href='data:text/csv;charset=utf-8,\uFEFF'+encodeURIComponent(csv);
+  a.download='sensor_data_'+new Date().toISOString().slice(0,19).replace(/:/g,'-')+'.csv';
+  a.click();
+}
+
+/* ========== 탭 ========== */
+function switchTab(t){
+  document.querySelectorAll('.tab').forEach((el,i)=>el.className='tab'+((['graph','table','raw'][i]===t)?' active':''));
+  document.getElementById('tabGraph').style.display=t==='graph'?'block':'none';
+  document.getElementById('tabTable').style.display=t==='table'?'block':'none';
+  document.getElementById('tabRaw').style.display=t==='raw'?'block':'none';
+}
+
+/* ========== 데모 모드 (시리얼 없이 테스트) ========== */
+let demoTimer=null;
+function startDemo(){
+  const sel=SENSORS.filter(s=>selected.includes(s.id));
+  if(!sel.length){alert('센서를 먼저 선택하세요.');return;}
+  headerFields=['millis',...sel.flatMap(s=>s.fields)];
+  if(demoTimer) clearInterval(demoTimer);
+  let t=0;
+  demoTimer=setInterval(()=>{
+    t+=500;
+    const vals={};
+    sel.forEach(s=>{
+      s.fields.forEach(f=>{
+        if(f.includes('accel')) vals[f]=(Math.random()*2-1).toFixed(4);
+        else if(f.includes('CO2')) vals[f]=(400+Math.random()*600).toFixed(1);
+        else if(f.includes('PM')) vals[f]=(Math.random()*80).toFixed(2);
+        else if(f.includes('pH')) vals[f]=(6+Math.random()*2).toFixed(3);
+      });
+    });
+    recordedData.push({ts:t,vals});
+    appendTableRow(t,vals);
+    updateChartDisplay();
+    appendRaw(t+','+Object.values(vals).join(','));
+  },500);
+}
+
+/* ========== 초기화 ========== */
+renderSensorGrid();
+
+// 데모 버튼 STEP4에 추가
+document.querySelector('#step4 .status-bar').insertAdjacentHTML('afterend',
+  '<div style="margin-bottom:12px"><button class="btn btn-outline" onclick="startDemo()" style="font-size:0.85em">🎮 데모 모드 (실제 아두이노 없이 테스트)</button>&nbsp;<button class="btn btn-outline" onclick="if(demoTimer){clearInterval(demoTimer);demoTimer=null;}" style="font-size:0.85em">⏹ 데모 중지</button></div>');
+</script>
+</body>
+</html>
+
+AI generated
